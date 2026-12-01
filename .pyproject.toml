@@ -1,0 +1,9 @@
+[project]
+name = "CSC154-Project"
+version = 1.0.0
+dependencies = [
+    "os",
+    "base64",
+    "hashlib",
+    "cryptography",
+]

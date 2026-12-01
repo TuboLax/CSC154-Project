@@ -31,7 +31,6 @@ A python simulation for DNSSEC.
 ### Repository Structure
 root/
 |-- .git/
-|-- logs/
 |-- src/
 |   |-- modules/
 |   |   |-- helpers.py
@@ -44,8 +43,9 @@ root/
 |   |-- TODO
 |-- users/
 |   |-- {name}/
-|   |   |-- {name}_private.pem
-|   |   |-- {name}_public.pem   
+|   |   |-- {name}-private.pem
+|   |   |-- {name}-public.pem
+|   |   |-- message-logs.txt
 |-- .gitignore
 |-- .pyproject.toml
 |-- README.md
