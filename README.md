@@ -1,12 +1,16 @@
 # CSC154-Project
 A python simulation for DNSSEC.
 
+## Setup:
+Run "pip install -e ." within the project root to install require modules if they are not already present. 
+
 
 ## Architecture:
 
 ### Client:
-- Encrypt Function
-- Decrypt Function
+- view messages, send requests, see online users
+- loop in terminal for user input
+- separate thread for receiving messages
 - Test functions locally before sending
 - If message is invalid, refuse to load and print error
 
@@ -23,22 +27,13 @@ A python simulation for DNSSEC.
     - deliver the wrong message
     - resend an earlier valid message
 
-### Messages:
-- Cryptography
-    - 
-- Protocol
-
 ### Repository Structure
 root/
 |-- .git/
 |-- src/
-|   |-- modules/
-|   |   |-- helpers.py
-|   |   |-- key-setup.py
-|   |   |-- send.py
-|   |   |-- receive.py
 |   |-- client.py
 |   |-- server.py
+|   |-- shared-functions.py
 |-- tests/
 |   |-- TODO
 |-- users/
