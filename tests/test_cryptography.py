@@ -10,7 +10,7 @@ def run_tests():
     carol_priv, carol_pub = generate_keypair("Carol", "password")
 
     plaintext = "Meet at 14:00."
-    header = make_header("Alice", "Bob")
+    header = make_header("Alice", "Bob", "12")
 
     # 1. Normal round-trip (happy path)
     package1 = sender_encrypt_and_sign(plaintext, bob_pub, alice_priv, header)
