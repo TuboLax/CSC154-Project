@@ -19,7 +19,6 @@ stop_event = threading.Event()
 highest_seen: dict[str, int] = {}
 pending_messages: dict[str, list[tuple[bytes, dict[str, Any]]]] = {}
 
-
 def process_chat_message(
     raw_bytes: bytes,
     msg: dict[str, Any],

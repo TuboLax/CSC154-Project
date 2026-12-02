@@ -19,7 +19,9 @@ last_relayed: tuple[str, bytes] | None = None  # (receiver, raw_bytes) for repla
 log_lock = threading.Lock()
 SERVER_LOG_PATH = Path("logs/server_relay.jsonl")
 
-
+# make mode flag global
+malicious = False
+malicious_input: int | None = None  # attack type chosen at startup (1-4)
 # --- Logging ---
 
 def log_relayed_message(packet: dict[str, Any], action: str = "relayed") -> None:
@@ -119,6 +121,90 @@ def handle_chat_message(
     except OSError:
         send_json(conn, make_error_msg(f"Failed to deliver message to '{receiver}'."))
 
+# Malicious mode attacks
+# flips one byte of ciphertext
+def attack_flip_ciphertext(raw_bytes: bytes) -> bytes:
+    pkg = parse_json(raw_bytes)
+    raw_ct = bytearray(b64d(str(pkg["ciphertext"])))
+    raw_ct[0] ^= 0xFF
+    pkg["ciphertext"] = b64e(raw_ct)
+    return json.dumps(pkg).encode("utf-8")
+
+# adjusts the message number in the header
+def attack_tamper_msg_number(raw_bytes: bytes) -> bytes:
+    pkg = parse_json(raw_bytes)
+    try:
+        new_number = str(int(pkg["message_number"]) + 100)
+    except (KeyError, TypeError, ValueError):
+        new_number = "999999"
+    pkg["message_number"] = new_number
+    return json.dumps(pkg).encode("utf-8")
+
+
+# malicious variant of message handling function
+def handle_chat_message_malicious(
+    conn: socket.socket,
+    msg: dict[str, Any],
+    raw_bytes: bytes,
+) -> None:
+    global last_relayed
+
+    sender = msg.get("sender")
+    receiver = msg.get("receiver")
+    if not isinstance(sender, str) or not isinstance(receiver, str):
+        send_json(conn, make_error_msg("chat_message missing 'sender' or 'receiver'."))
+        return
+
+    with state_lock:
+        online = dict(active_clients)
+
+    payload = raw_bytes
+    target = receiver
+    action = "relayed"
+
+    if malicious_input == 1:
+        # Attack 1: flip a single byte of the ciphertext before forwarding
+        payload = attack_flip_ciphertext(raw_bytes)
+        action = "attack:flip_ciphertext"
+    elif malicious_input == 2:
+        # Attack 2: modify the message number in the header
+        payload = attack_tamper_msg_number(raw_bytes)
+        action = "attack:change_message_number"
+    elif malicious_input == 3:
+        # Attack 3: deliver the message to the wrong user
+        wrong_targets = [u for u in sorted(online) if u not in (sender, receiver)]
+        if not wrong_targets:
+            send_json(conn, make_error_msg("Wrong-recipient attack needs a third user online."))
+            return
+        target = wrong_targets[0]
+        action = "attack:wrong_recipient"
+    elif malicious_input == 4:
+        # Attack 4: replay (resend) an earlier valid message
+        with state_lock:
+            earlier = last_relayed
+        if earlier is None:
+            action = "relayed (arming replay buffer)"
+        else:
+            target, payload = earlier
+            action = "attack:replay"
+
+    # Log the packet as usual
+    log_relayed_message(parse_json(payload), action=action)
+
+    with state_lock:
+        last_relayed = (receiver, raw_bytes)
+        target_sock = active_clients.get(target)
+
+    if target_sock is None:
+        send_json(conn, make_error_msg(f"Recipient '{target}' is not currently online."))
+        return
+
+    try:
+        send_frame(target_sock, payload)
+    except OSError:
+        send_json(conn, make_error_msg(f"Failed to deliver message to '{target}'."))
+
+
 # function to route one frame
 def dispatch_message(
     conn: socket.socket,
@@ -142,7 +228,10 @@ def dispatch_message(
     elif msg_type == "key_request":
         handle_key_request(conn, msg)
     elif msg_type == "chat_message":
-        handle_chat_message(conn, msg, raw_bytes)
+        if malicious:
+            handle_chat_message_malicious(conn, msg, raw_bytes)
+        else:
+            handle_chat_message(conn, msg, raw_bytes)
     else:
         send_json(conn, make_error_msg(f"Unknown message type: '{msg_type}'."))
 
@@ -176,17 +265,33 @@ def client_thread(conn: socket.socket, client_addr: str) -> None:
 
 # main loop for server
 # Keeps running and handling clients until sent interrupt
-# TODO: add malicious mode commands
-def run_server(host: str, port: int, malicious: bool) -> None:
+def run_server(host: str, port: int, malicious_mode: bool) -> None:
+    global malicious, malicious_input
+    malicious = malicious_mode
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server_sock:
         server_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         server_sock.bind((host, port))
         server_sock.listen()
         server_sock.settimeout(1.0)  # Allows Ctrl+C to interrupt accept() cleanly
 
-        mode_label = "MALICIOUS" if malicious else "NORMAL"
-        print(f"[SERVER] Listening on {host}:{port} ({mode_label} mode)")
+        if malicious:
+            print("Which simulated attack type would you like to use? (1-4)")
+            print("1: Flip ciphertext byte, 2: Change message number, 3: Deliver to wrong user, 4: Resend earlier message")
 
+            while True:
+                try: 
+                    malicious_input = int(input("Input: "))
+                    if malicious_input < 1 or malicious_input > 4:
+                        print("Please try again. Enter a number between 1 and 4.")
+                    else:
+                        break
+                except ValueError:
+                    print("Please try again. Enter a number between 1 and 4.")
+
+            print(f"[SERVER] Listening on {host}:{port} in malicious mode using attack pattern {malicious_input}")
+
+        else:
+            print(f"[SERVER] Listening on {host}:{port}")
         try:
             while True:
                 try:

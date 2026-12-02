@@ -35,12 +35,11 @@ root/
 |   |-- server.py
 |   |-- shared_functions.py
 |-- tests/
-|   |-- TODO
+|   |-- test_cryptography.py
 |-- users/
 |   |-- {name}/
 |   |   |-- {name}_private.pem
 |   |   |-- {name}_public.pem
-|   |   |-- message_logs.txt
 |-- .gitignore
 |-- .pyproject.toml
 |-- README.md

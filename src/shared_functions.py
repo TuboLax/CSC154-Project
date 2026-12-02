@@ -123,7 +123,7 @@ def sender_encrypt_and_sign(
         sender_private_key: rsa.RSAPrivateKey, 
         header: dict[str, str]
     ) -> bytes:
-    
+
     print("\n========== SENDER (User A) ==========")
     data = message.encode("utf-8")
 
@@ -177,7 +177,7 @@ def sender_encrypt_and_sign(
     }).encode("utf-8")
 
 # receive function from sample-code.py
-def receiver_decrypt_and_verify(package: bytes, receiver_private_key: rsa.RSAPrivateKey, sender_public_key: rsa.RSAPublicKey):
+def receiver_decrypt_and_verify(package: bytes, receiver_private_key: rsa.RSAPrivateKey, sender_public_key: rsa.RSAPublicKey) -> str:
     # First convert raw bytes back into json dict
     package_dict: dict[str, str] = json.loads(package.decode("utf-8"))
     print("\n========== RECEIVER (User B) ==========")
@@ -190,7 +190,7 @@ def receiver_decrypt_and_verify(package: bytes, receiver_private_key: rsa.RSAPri
     b64_key = package_dict["encrypted_aes_key"]
     b64_nonce = package_dict["nonce"]
     b64_ciphertext = package_dict["ciphertext"]
-    
+
     digest = build_and_hash_payload(
             sender, 
             receiver, 
@@ -204,9 +204,10 @@ def receiver_decrypt_and_verify(package: bytes, receiver_private_key: rsa.RSAPri
     # Verify signature before decrypting
     try:
         sender_public_key.verify(
-            b64d(package_dict["signature"]), digest, PSS, utils.Prehashed(hashes.SHA256())
-        )
+            b64d(package_dict["signature"]),
+            digest, PSS, utils.Prehashed(hashes.SHA256()))
         print("[4] Signature VALID: message is from User A and unchanged.")
+
     except InvalidSignature:
         print("[X] Signature INVALID: not from User A, or message was altered.")
         raise InvalidSignature
@@ -216,7 +217,7 @@ def receiver_decrypt_and_verify(package: bytes, receiver_private_key: rsa.RSAPri
         aes_key = receiver_private_key.decrypt(b64d(package_dict["encrypted_aes_key"]), OAEP)
     except ValueError:
         print("[X] Could not decrypt the AES key (wrong key or corrupted).")
-        raise ValueError
+        raise ValueError("Could not decrypt the AES key (wrong recipient key or corrupted).")
     print(f"[1] AES key recovered with User B's private key: {b64(aes_key)}")
 
     # 2. Decrypt the message (GCM also checks it wasn't modified)
@@ -228,41 +229,11 @@ def receiver_decrypt_and_verify(package: bytes, receiver_private_key: rsa.RSAPri
     message = data.decode("utf-8")
     print(f"[2] Decrypted message: {message}")
 
-    # 3. Hash the decrypted message
+    # 3. Print the decrypted message hash
     print(f"[3] SHA-256 hash of decrypted message: {digest.hex()}")
 
-    # 4. Verify signature with sender's public key
-
+    # 4. Return the actual message
     return message
-
-# Function to load json logs
-def get_logs(name: str) -> dict[str, str]:
-    # setup user directory and open required files
-    user_directory = f"users/{name}"
-    os.makedirs(user_directory, exist_ok=True)
-
-    log_path = Path(f"{user_directory}/{name}_log.txt")
-
-    # check if file exists first to avoid rewriting every time
-    if log_path.exists():
-        with log_path.open("r") as f:
-            return json.load(f)
-        print(f"Opened {name}_log.txt")
-    return {}
-
-# function to save json logs
-def save_logs(name: str, data: dict[str, str]) -> None:
-    # setup user directory and open required files
-        user_directory = f"users/{name}"
-        os.makedirs(user_directory, exist_ok=True)
-    
-        log_path = Path(f"{user_directory}/{name}_log.txt")
-    
-        # check if file exists first to avoid rewriting every time
-        if log_path.exists():
-            with log_path.open("w") as f:
-                json.dump(data, f)
-            print(f"Saved {name}_log.txt")
 
 # function to organize tcp lengths
 def _recv_exact(sock: socket.socket, n: int) -> bytes:
@@ -287,12 +258,10 @@ def recv_frame(sock: socket.socket) -> bytes:
 
 # function to send json
 def send_json(sock: socket.socket, payload: dict[str, Any]) -> None:
-    """Serialize a dictionary to UTF-8 JSON and send it as a framed packet."""
     send_frame(sock, json.dumps(payload).encode("utf-8"))
 
 # function to convert json to python object
 def parse_json(raw_bytes: bytes) -> dict[str, Any]:
-    """Decode raw UTF-8 JSON bytes into a typed dict with a valid 'type' field."""
     loaded: Any = json.loads(raw_bytes.decode("utf-8"))
     if not isinstance(loaded, dict):
         raise ValueError("Invalid message: expected a JSON object.")
@@ -305,7 +274,6 @@ def parse_json(raw_bytes: bytes) -> dict[str, Any]:
 # --- PEM Conversion Helpers ---
 
 def rsa_public_key_to_pem(public_key: rsa.RSAPublicKey) -> str:
-    """Convert an RSAPublicKey object into a UTF-8 PEM string for JSON transport."""
     return public_key.public_bytes(
         encoding=serialization.Encoding.PEM,
         format=serialization.PublicFormat.SubjectPublicKeyInfo,
@@ -313,7 +281,6 @@ def rsa_public_key_to_pem(public_key: rsa.RSAPublicKey) -> str:
 
 
 def pem_to_rsa_public_key(pem_str: str) -> rsa.RSAPublicKey:
-    """Convert a UTF-8 PEM string back into an RSAPublicKey object."""
     key = serialization.load_pem_public_key(pem_str.encode("utf-8"))
     if not isinstance(key, rsa.RSAPublicKey):
         raise TypeError("Received public key is not an RSA key.")
