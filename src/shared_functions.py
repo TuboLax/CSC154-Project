@@ -3,11 +3,14 @@ import base64
 import hashlib
 import time
 import json
+import socket
+import struct
 
 from cryptography.hazmat.primitives.asymmetric import rsa, padding, utils
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.exceptions import InvalidSignature, InvalidTag
+from pathlib import Path
 
 # decoder from Sample Code to print b64 bytes
 def b64(data: bytes) -> str:
@@ -33,7 +36,6 @@ PSS = padding.PSS(
     mgf=padding.MGF1(hashes.SHA256()),
     salt_length=padding.PSS.MAX_LENGTH,
 )
-
 # new function to build the payload
 def build_and_hash_payload(
         sender: str,
@@ -81,18 +83,36 @@ def generate_keypair(name: str, password: str):
     # setup user directory and open required files
     user_directory = f"users/{name}"
     os.makedirs(user_directory, exist_ok=True)
-    with open(f"{user_directory}/{name}_private.pem", "wb") as f:
-        f.write(private_key.private_bytes(
-            encoding=serialization.Encoding.PEM,
-            format=serialization.PrivateFormat.PKCS8,
-            encryption_algorithm=serialization.BestAvailableEncryption(password_bytes),
-        ))
-    with open(f"{user_directory}/{name}_public.pem", "wb") as f:
-        f.write(public_key.public_bytes(
-            encoding=serialization.Encoding.PEM,
-            format=serialization.PublicFormat.SubjectPublicKeyInfo,
-        ))
-    print(f"  Created {name}_private.pem and {name}_public.pem")
+
+    private_path = Path(f"{user_directory}/{name}_private.pem")
+    public_path = Path(f"{user_directory}/{name}_public.pem")
+
+    # check if files exist first to avoid rewriting every time
+    if private_path.exists():
+        with private_path.open("rb") as f:
+            private_key = serialization.load_pem_private_key(f.read(), password_bytes)
+        print(f"Opened {name}_private.pem and", end="")
+    else:
+        with open(private_path, "wb") as f:
+            f.write(private_key.private_bytes(
+                encoding=serialization.Encoding.PEM,
+                format=serialization.PrivateFormat.PKCS8,
+                encryption_algorithm=serialization.BestAvailableEncryption(password_bytes),
+            ))
+        print(f"Created {name}_private.pem and", end="")
+
+    if public_path.exists():
+        with public_path.open("rb") as f:
+            public_key = serialization.load_pem_public_key(f.read())
+        print(f" opened {name}_public.pem")
+    else:
+        with open(public_path, "wb") as f:
+            f.write(public_key.public_bytes(
+                encoding=serialization.Encoding.PEM,
+                format=serialization.PublicFormat.SubjectPublicKeyInfo,
+            ))
+        print(f" created {name}_public.pem")
+
     return private_key, public_key
 
 # send function from sample-code.py
@@ -213,3 +233,19 @@ def receiver_decrypt_and_verify(package: bytes, receiver_private_key: rsa.RSAPri
     # 4. Verify signature with sender's public key
 
     return message
+
+def receive_exact(sock: socket.socket, n: int) -> bytes:
+    buffer = bytearray()
+    while len(buffer) < n:
+        chunk = sock.recv(n - len(buffer))
+        if not chunk:
+            raise ConnectionError("Connection closed")
+        buffer.extend(chunk)
+    return bytes(buffer)
+
+def send_frame(sock: socket.socket, payload: bytes) -> None:
+    sock.sendall(struct.pack("!I", len(payload)) + payload)
+
+def recv_frame(sock: socket.socket) -> bytes:
+    (length,) = struct.unpack("!I", receive_exact(sock, 4))
+    return receive_exact(sock, length)
