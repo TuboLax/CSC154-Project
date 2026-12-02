@@ -1,5 +1,7 @@
 import socket
 import threading
+import argparse
+import getpass
 from typing import Any, cast
 
 from cryptography.exceptions import InvalidSignature, InvalidTag
@@ -124,7 +126,7 @@ def handle_error(msg: dict[str, Any]) -> None:
     # Unblock the main thread if a key_request failed for an unknown user
     key_event.set()
 
-# Main thread to loop while using the application
+# background thread to loop while using the application
 def receive_loop(sock: socket.socket, my_priv: rsa.RSAPrivateKey) -> None:
     while not stop_event.is_set():
         try:
@@ -152,3 +154,133 @@ def receive_loop(sock: socket.socket, my_priv: rsa.RSAPrivateKey) -> None:
             print(f"\n[WARNING] Unknown message type: {msg_type}")
 
         print("> ", end="", flush=True)
+
+# Start of code for main thread and related functions
+sent_counts: dict[str, int] = {}
+
+# request the public key from the server
+def get_public_key(sock: socket.socket, target: str) -> rsa.RSAPublicKey | None:
+    with state_lock:
+        cached = key_cache.get(target)
+    if cached is not None:
+        return cached
+
+    key_event.clear()
+    send_json(sock, make_key_request_msg(target))
+    key_event.wait(timeout=5.0)
+
+    with state_lock:
+        return key_cache.get(target)
+
+# Actual chat message sending function
+def send_chat_message(
+    sock: socket.socket,
+    username: str,
+    recipient: str,
+    text: str,
+    my_priv: rsa.RSAPrivateKey,
+) -> None:
+    """Fetch recipient's key, increment message counter, encrypt/sign, and send."""
+    recipient_pub = get_public_key(sock, recipient)
+    if recipient_pub is None:
+        print(f"[ERROR] Could not obtain public key for '{recipient}'.")
+        return
+
+    msg_num = sent_counts.get(recipient, 0) + 1
+    sent_counts[recipient] = msg_num
+
+    header: dict[str, str] = {
+        "sender": username,
+        "receiver": recipient,
+        "message_number": str(msg_num),
+        "timestamp": str(time.time()),
+    }
+
+    package_bytes = sender_encrypt_and_sign(text, recipient_pub, my_priv, header)
+    send_frame(sock, package_bytes)
+    print(f"[SENT] To {recipient} (#{msg_num}): {text}")
+
+# Main thread to loop
+def input_loop(
+    sock: socket.socket,
+    username: str,
+    my_priv: rsa.RSAPrivateKey,
+) -> None:
+    # Print commands to user
+    print("Commands: /users | /msg <recipient> <message> | /quit")
+    while not stop_event.is_set():
+        try:
+            line = input("> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            break
+
+        if not line:
+            continue
+
+        if line == "/quit":
+            break
+        elif line == "/users":
+            send_json(sock, make_list_users_msg())
+        elif line.startswith("/msg "):
+            parts = line.split(" ", 2)
+            if len(parts) < 3 or not parts[2].strip():
+                print("Usage: /msg <recipient> <message>")
+                continue
+            _, recipient, text = parts
+            if recipient == username:
+                print("[ERROR] Cannot send a message to yourself.")
+                continue
+            send_chat_message(sock, username, recipient, text, my_priv)
+        else:
+            print("Unknown command. Use /users, /msg <recipient> <message>, or /quit.")
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="CSC154 Secure Chat Client")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=42069)
+    args = parser.parse_args()
+
+    username = input("Username: ").strip()
+    if not username:
+        print("Username cannot be empty.")
+        return
+    password = getpass.getpass("Key password: ")
+
+    # Load existing keys or generate new ones
+    try:
+        my_priv, my_pub = generate_keypair(username, password)
+    except ValueError:
+        print("[ERROR] Incorrect password for existing private key.")
+        return
+
+    # Connect to the relay server
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        sock.connect((args.host, args.port))
+    except OSError as e:
+        print(f"[ERROR] Could not connect to {args.host}:{args.port} ({e})")
+        return
+
+    try:
+        # Register username and public key
+        pub_pem = rsa_public_key_to_pem(my_pub)
+        send_json(sock, make_register_msg(username, pub_pem))
+
+        # Start background thread
+        recv_thread = threading.Thread(
+            target=receive_loop,
+            args=(sock, my_priv),
+            daemon=True,
+        )
+        recv_thread.start()
+
+        #Run interactive input loop on the main thread
+        input_loop(sock, username, my_priv)
+    finally:
+        stop_event.set()
+        sock.close()
+        print("Disconnected.")
+
+# Finally start the function
+if __name__ == "__main__":
+    main()
