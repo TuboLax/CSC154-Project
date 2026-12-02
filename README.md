@@ -11,31 +11,33 @@ The server has an additional --malicious flag used to start it in malicious mode
 Only one server instance should be run, unless a different port is being used.
 
 ## Repository Structure
+```text
 root/
-|-- .git/
-|-- logs/
-|   |-- server_relay.jsonl
-|-- src/
-|   |-- client.py
-|   |-- server.py
-|   |-- shared_functions.py
-|-- tests/
-|   |-- Launch Scripts
-|   |   |-- clients-layout.json
-|   |   |-- clean.sh
-|   |   |-- malicious1.sh
-|   |   |-- malicious2.sh
-|   |   |-- malicious3.sh
-|   |   |-- malicious4.sh
-|   |-- test_cryptography.py
-|-- users/
-|   |-- {name}/
-|   |   |-- {name}_private.pem
-|   |   |-- {name}_public.pem
-|-- .gitignore
-|-- .pyproject.toml
-|-- README.md
-|-- sample-code.py
+├── .git/
+├── logs/
+│   └── server_relay.jsonl
+├── src/
+│   ├── client.py
+│   ├── server.py
+│   └── shared_functions.py
+├── tests/
+│   ├── Launch Scripts
+│   │   ├── clients-layout.json
+│   │   ├── clean.sh
+│   │   ├── malicious1.sh
+│   │   ├── malicious2.sh
+│   │   ├── malicious3.sh
+│   │   └── malicious4.sh
+│   └── test_cryptography.py
+├── users/
+│   └── {name}/
+│       ├── {name}_private.pem
+│       └── {name}_public.pem
+├── .gitignore
+├── .pyproject.toml
+├── README.md
+└── sample-code.py
+```
 
 ## Running test scripts:
 
