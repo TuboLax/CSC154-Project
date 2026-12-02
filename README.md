@@ -33,14 +33,14 @@ root/
 |-- src/
 |   |-- client.py
 |   |-- server.py
-|   |-- shared-functions.py
+|   |-- shared_functions.py
 |-- tests/
 |   |-- TODO
 |-- users/
 |   |-- {name}/
-|   |   |-- {name}-private.pem
-|   |   |-- {name}-public.pem
-|   |   |-- message-logs.txt
+|   |   |-- {name}_private.pem
+|   |   |-- {name}_public.pem
+|   |   |-- message_logs.txt
 |-- .gitignore
 |-- .pyproject.toml
 |-- README.md
