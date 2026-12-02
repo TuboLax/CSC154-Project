@@ -1,4 +1,5 @@
 import copy
+import subprocess
 
 # Import your functions from src/shared_functions.py
 from src.shared_functions import *
@@ -66,6 +67,7 @@ def run_tests():
 
     print("\nAll local crypto tests passed.")
 
+    subprocess.run(["bash", "./Launch Scripts/clean.sh"])
 
 if __name__ == "__main__":
     run_tests()

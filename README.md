@@ -4,30 +4,13 @@ A python simulation for DNSSEC.
 ## Setup:
 Run "pip install -e ." within the project root to install require modules if they are not already present. 
 
+## Running:
+Run "python -m src.client" or "python -m src.server" within the project root to launch client/server.
+The --host and --port flags can be used to specify the network parameters.
+The server has an additional --malicious flag used to start it in malicious mode.
+Only one server instance should be run, unless a different port is being used.
 
-## Architecture:
-
-### Client:
-- view messages, send requests, see online users
-- loop in terminal for user input
-- separate thread for receiving messages
-- Test functions locally before sending
-- If message is invalid, refuse to load and print error
-
-### Server:
-- Separate thread for each client
-- Listen for new tcp connections
-- Only read routing fields
-    - Type, to, and from
-- Log every message
-    - Should only see ciphertext
-- Has malicious mode setting that alters message
-    - flip single byte
-    - Modify the header to have new recipient or message number
-    - deliver the wrong message
-    - resend an earlier valid message
-
-### Repository Structure
+## Repository Structure
 root/
 |-- .git/
 |-- src/
@@ -35,6 +18,13 @@ root/
 |   |-- server.py
 |   |-- shared_functions.py
 |-- tests/
+|   |-- Launch Scripts
+|   |   |-- clients-layout.json
+|   |   |-- clean.sh
+|   |   |-- malicious1.sh
+|   |   |-- malicious2.sh
+|   |   |-- malicious3.sh
+|   |   |-- malicious4.sh
 |   |-- test_cryptography.py
 |-- users/
 |   |-- {name}/
@@ -45,8 +35,15 @@ root/
 |-- README.md
 |-- sample-code.py
 
-## Testing Methodology
-- Connect multiple clients at once
-- Verifiy that the server doesn't see information
-- Use malicious mode and verify clients detect errors
-- Setup scripts for launching environment and automatically creating clients
+## Running test scripts:
+
+### bash scripts
+Functional on my CachyOS linux machine, but likely very distribution dependent (requires KDE).
+The normal.sh script will launch one Konsole window with the server and client tabs.
+The three clients will automatically sign in and wait for input.
+The four malicious scripts will launch the server in malicious mode with its respective attack pattern activated.
+The clean.sh script deletes the user directory. Only launched when running the tests.
+
+### test_cryptography.py
+This test was used to make sure I had properly implemented the cryptography before constructing the client and server.
+Run it with "python -m tests.test_cryptography"
