@@ -4,7 +4,8 @@ import hashlib
 import time
 import json
 import socket
-import struct
+
+from typing import Any, cast
 
 from cryptography.hazmat.primitives.asymmetric import rsa, padding, utils
 from cryptography.hazmat.primitives import hashes, serialization
@@ -58,59 +59,59 @@ def build_and_hash_payload(
     return hashlib.sha256(payload.encode("utf-8")).digest()
 
 # Function to build the header
-def make_header(sender: str, receiver: str) -> dict[str, str]:
+def make_header(sender: str, receiver: str, message_number: str) -> dict[str, str]:
     return {
             "sender": sender,
             "receiver": receiver,
-            "message_number": str(get_message_number(sender, receiver)),
+            "message_number": message_number,
             "timestamp": str(time.time())
         }
 
-# Function to collect the message number from two users
-def get_message_number(sender: str, recipient: str) -> int:
-    """
-    Todo: setup log structure and implement message number modification
-    """
-    return 1
 
 #key setup from sample-code.py
-def generate_keypair(name: str, password: str):
+def generate_keypair(name: str, password: str) -> tuple[rsa.RSAPrivateKey, rsa.RSAPublicKey]:
     password_bytes = password.encode("utf-8")
     """Create an RSA key pair, save it to PEM files, return (private, public)."""
-    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    public_key = private_key.public_key()
 
     # setup user directory and open required files
     user_directory = f"users/{name}"
     os.makedirs(user_directory, exist_ok=True)
-
     private_path = Path(f"{user_directory}/{name}_private.pem")
     public_path = Path(f"{user_directory}/{name}_public.pem")
 
     # check if files exist first to avoid rewriting every time
     if private_path.exists():
         with private_path.open("rb") as f:
-            private_key = serialization.load_pem_private_key(f.read(), password_bytes)
+            loaded_priv = serialization.load_pem_private_key(f.read(), password_bytes)
+        if not isinstance(loaded_priv, rsa.RSAPrivateKey):
+            raise TypeError(f"{private_path} does not contain an RSA private key.")
+        private_key = loaded_priv
         print(f"Opened {name}_private.pem and", end="")
     else:
+        private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         with open(private_path, "wb") as f:
-            f.write(private_key.private_bytes(
-                encoding=serialization.Encoding.PEM,
-                format=serialization.PrivateFormat.PKCS8,
-                encryption_algorithm=serialization.BestAvailableEncryption(password_bytes),
-            ))
+            f.write(
+                private_key.private_bytes(
+                    encoding=serialization.Encoding.PEM,
+                    format=serialization.PrivateFormat.PKCS8,
+                    encryption_algorithm=serialization.BestAvailableEncryption(
+                        password_bytes),))
         print(f"Created {name}_private.pem and", end="")
 
     if public_path.exists():
         with public_path.open("rb") as f:
-            public_key = serialization.load_pem_public_key(f.read())
+            loaded_pub = serialization.load_pem_public_key(f.read())
+        if not isinstance(loaded_pub, rsa.RSAPublicKey):
+            raise TypeError(f"{public_path} does not contain an RSA public key.")
+        public_key = loaded_pub
         print(f" opened {name}_public.pem")
     else:
+        public_key = private_key.public_key()
         with open(public_path, "wb") as f:
-            f.write(public_key.public_bytes(
-                encoding=serialization.Encoding.PEM,
-                format=serialization.PublicFormat.SubjectPublicKeyInfo,
-            ))
+            f.write(
+                public_key.public_bytes(
+                    encoding=serialization.Encoding.PEM,
+                    format=serialization.PublicFormat.SubjectPublicKeyInfo,))
         print(f" created {name}_public.pem")
 
     return private_key, public_key
@@ -234,18 +235,131 @@ def receiver_decrypt_and_verify(package: bytes, receiver_private_key: rsa.RSAPri
 
     return message
 
-def receive_exact(sock: socket.socket, n: int) -> bytes:
-    buffer = bytearray()
-    while len(buffer) < n:
-        chunk = sock.recv(n - len(buffer))
+# Function to load json logs
+def get_logs(name: str) -> dict[str, str]:
+    # setup user directory and open required files
+    user_directory = f"users/{name}"
+    os.makedirs(user_directory, exist_ok=True)
+
+    log_path = Path(f"{user_directory}/{name}_log.txt")
+
+    # check if file exists first to avoid rewriting every time
+    if log_path.exists():
+        with log_path.open("r") as f:
+            return json.load(f)
+        print(f"Opened {name}_log.txt")
+    return {}
+
+# function to save json logs
+def save_logs(name: str, data: dict[str, str]) -> None:
+    # setup user directory and open required files
+        user_directory = f"users/{name}"
+        os.makedirs(user_directory, exist_ok=True)
+    
+        log_path = Path(f"{user_directory}/{name}_log.txt")
+    
+        # check if file exists first to avoid rewriting every time
+        if log_path.exists():
+            with log_path.open("w") as f:
+                json.dump(data, f)
+            print(f"Saved {name}_log.txt")
+
+# function to organize tcp lengths
+def _recv_exact(sock: socket.socket, n: int) -> bytes:
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = sock.recv(n - len(buf))
         if not chunk:
-            raise ConnectionError("Connection closed")
-        buffer.extend(chunk)
-    return bytes(buffer)
+            raise ConnectionError("Socket connection closed.")
+        buf.extend(chunk)
+    return bytes(buf)
 
+# function to receive packet
 def send_frame(sock: socket.socket, payload: bytes) -> None:
-    sock.sendall(struct.pack("!I", len(payload)) + payload)
+    header = len(payload).to_bytes(4, "big")
+    sock.sendall(header + payload)
 
+# function to send packet
 def recv_frame(sock: socket.socket) -> bytes:
-    (length,) = struct.unpack("!I", receive_exact(sock, 4))
-    return receive_exact(sock, length)
+    """Receive one length-prefixed frame of raw bytes."""
+    length = int.from_bytes(_recv_exact(sock, 4), "big")
+    return _recv_exact(sock, length)
+
+# function to send json
+def send_json(sock: socket.socket, payload: dict[str, Any]) -> None:
+    """Serialize a dictionary to UTF-8 JSON and send it as a framed packet."""
+    send_frame(sock, json.dumps(payload).encode("utf-8"))
+
+# function to convert json to python object
+def parse_json(raw_bytes: bytes) -> dict[str, Any]:
+    """Decode raw UTF-8 JSON bytes into a typed dict with a valid 'type' field."""
+    loaded: Any = json.loads(raw_bytes.decode("utf-8"))
+    if not isinstance(loaded, dict):
+        raise ValueError("Invalid message: expected a JSON object.")
+    obj = cast(dict[str, Any], loaded)
+    if not isinstance(obj.get("type"), str):
+        raise ValueError("Invalid message: missing string 'type' field.")
+    return obj
+
+
+# --- PEM Conversion Helpers ---
+
+def rsa_public_key_to_pem(public_key: rsa.RSAPublicKey) -> str:
+    """Convert an RSAPublicKey object into a UTF-8 PEM string for JSON transport."""
+    return public_key.public_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    ).decode("utf-8")
+
+
+def pem_to_rsa_public_key(pem_str: str) -> rsa.RSAPublicKey:
+    """Convert a UTF-8 PEM string back into an RSAPublicKey object."""
+    key = serialization.load_pem_public_key(pem_str.encode("utf-8"))
+    if not isinstance(key, rsa.RSAPublicKey):
+        raise TypeError("Received public key is not an RSA key.")
+    return key
+
+
+# --- JSON Message Builders ---
+
+def make_register_msg(username: str, public_key_pem: str) -> dict[str, Any]:
+    return {
+        "type": "register",
+        "username": username,
+        "public_key": public_key_pem,
+    }
+
+
+def make_list_users_msg() -> dict[str, Any]:
+    return {
+        "type": "list_users",
+    }
+
+
+def make_user_list_msg(users: list[str]) -> dict[str, Any]:
+    return {
+        "type": "user_list",
+        "users": users,
+    }
+
+
+def make_key_request_msg(target: str) -> dict[str, Any]:
+    return {
+        "type": "key_request",
+        "target": target,
+    }
+
+
+def make_key_response_msg(username: str, public_key_pem: str) -> dict[str, Any]:
+    return {
+        "type": "key_response",
+        "username": username,
+        "public_key": public_key_pem,
+    }
+
+
+def make_error_msg(reason: str) -> dict[str, Any]:
+    return {
+        "type": "error",
+        "message": reason,
+    }
