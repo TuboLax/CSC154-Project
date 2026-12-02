@@ -13,6 +13,8 @@ Only one server instance should be run, unless a different port is being used.
 ## Repository Structure
 root/
 |-- .git/
+|-- logs/
+|   |-- server_relay.jsonl
 |-- src/
 |   |-- client.py
 |   |-- server.py
