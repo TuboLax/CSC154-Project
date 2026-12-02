@@ -6,4 +6,13 @@ dependencies = [
     "base64",
     "hashlib",
     "cryptography",
+    "time",
+    "json",
+    "socket",
+    "typing",
+    "pathlib",
+    "argparse",
+    "threading",
+    "getpass",
+    "datetime"
 ]
