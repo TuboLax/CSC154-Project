@@ -48,8 +48,8 @@ def run_tests():
     # 4. Tampered header field (changing message_number)
     hdr_package = copy.deepcopy(package1)
     data4 = json.loads(hdr_package.decode("utf-8"))
-    data4["message_number"] = 999
-    hdr_package = b64d(json.dumps(data4))
+    data4["message_number"] = "999"
+    hdr_package = json.dumps(data4).encode("utf-8")
 
     try:
         receiver_decrypt_and_verify(hdr_package, bob_priv, alice_pub)
